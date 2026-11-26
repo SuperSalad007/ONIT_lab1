@@ -1,0 +1,63 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: localhost:3000
+  IMAGE: localhost:3000/${{ gitea.repository }}
+
+jobs:
+  build:
+    runs-on: docker
+    steps:
+      - name: Получить код
+        run: |
+          apk add --no-cache git
+          git clone http://localhost:3000/${{ gitea.repository }}.git .
+          git checkout ${{ gitea.sha }}
+
+      - name: Тесты
+        run: docker build --target test app
+
+      - name: Сборка образа
+        run: |
+          TAG=$(echo ${{ gitea.sha }} | cut -c1-7)
+          docker build --build-arg APP_VERSION=$TAG \
+            -t $IMAGE:$TAG -t $IMAGE:latest app
+
+      - name: Сканирование Trivy
+        run: |
+          TAG=$(echo ${{ gitea.sha }} | cut -c1-7)
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy image --exit-code 1 --severity CRITICAL \
+            $IMAGE:$TAG
+
+      - name: Публикация в реестр
+        if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/main'
+        run: |
+          TAG=$(echo ${{ gitea.sha }} | cut -c1-7)
+          echo "${{ secrets.REGISTRY_TOKEN }}" | \
+            docker login $REGISTRY -u ${{ gitea.actor }} --password-stdin
+          docker push $IMAGE:$TAG
+          docker push $IMAGE:latest
+
+  deploy:
+    needs: build
+    if: gitea.event_name == 'push' && gitea.ref == 'refs/heads/main'
+    runs-on: docker
+    steps:
+      - name: Получить код
+        run: |
+          apk add --no-cache git
+          git clone http://localhost:3000/${{ gitea.repository }}.git .
+          git checkout ${{ gitea.sha }}
+
+      - name: Развёртывание
+        run: |
+          TAG=$(echo ${{ gitea.sha }} | cut -c1-7)
+          APP_IMAGE=$IMAGE:$TAG sh deploy.sh

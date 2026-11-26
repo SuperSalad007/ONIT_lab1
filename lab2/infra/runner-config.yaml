@@ -1,0 +1,9 @@
+runner:
+  file: .runner
+  capacity: 1
+  labels:
+    - "docker:docker://docker:29-cli"
+container:
+  network: host
+  docker_host: ""
+  force_pull: false

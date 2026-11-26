@@ -1,0 +1,30 @@
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег образа в реестре (например 1.0.0 или хеш коммита)"
+        required: true
+        type: string
+
+env:
+  REGISTRY: localhost:3000
+  IMAGE: localhost:3000/${{ gitea.repository }}
+
+jobs:
+  rollback:
+    runs-on: docker
+    steps:
+      - name: Получить код
+        run: |
+          apk add --no-cache git
+          git clone http://localhost:3000/${{ gitea.repository }}.git .
+          git checkout ${{ gitea.sha }}
+
+      - name: Вход в реестр и откат
+        run: |
+          echo "${{ secrets.REGISTRY_TOKEN }}" | \
+            docker login $REGISTRY -u ${{ gitea.actor }} --password-stdin
+          docker pull $IMAGE:${{ inputs.tag }}
+          APP_IMAGE=$IMAGE:${{ inputs.tag }} sh deploy.sh
